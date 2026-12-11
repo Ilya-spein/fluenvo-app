@@ -1,0 +1,31 @@
+[package]
+name = "fluenvo"
+version = "0.1.0"
+description = "Fluenvo desktop shell"
+edition = "2021"
+rust-version = "1.80"
+
+[features]
+# Self-check of link routing and microphone against the live site (see src/selftest.rs).
+# Never enable it for a build that goes to users: external links are logged, not opened.
+selftest = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Same versions wry uses, needed for src/macos_frames.rs.
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-web-kit = "0.3"
+block2 = "0.6"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
