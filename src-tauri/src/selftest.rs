@@ -11,6 +11,11 @@ type Builder<'a> = tauri::WebviewWindowBuilder<'a, Wry, tauri::App>;
 static STARTED: AtomicBool = AtomicBool::new(false);
 
 pub fn attach(builder: Builder<'_>) -> Builder<'_> {
+    // The GitHub machine has no microphone. The first flag is wry's default, which this call replaces.
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-device-for-media-stream",
+    );
     builder
         .on_document_title_changed(|_, title| eprintln!("[selftest] title {title}"))
         .on_page_load(|window, payload| {

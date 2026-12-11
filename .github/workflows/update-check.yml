@@ -1,0 +1,146 @@
+# Installs an older public release on clean GitHub machines, accepts the update the app offers and
+# checks that the newest version is running afterwards.
+# gh workflow run update-check.yml -f from=v0.3.0
+name: update-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Version to update from, e.g. v0.3.0
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  BASE: https://github.com/Ilya-spein/fluenvo-releases/releases
+  FROM: ${{ inputs.from }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Install, open a fluenvo:// link, update
+        run: |
+          $latest = (Invoke-RestMethod "$env:BASE/latest/download/latest.json").version
+          Invoke-WebRequest "$env:BASE/download/$env:FROM/Fluenvo-Windows-Setup.exe" -OutFile setup.exe
+          Start-Process ./setup.exe /S -Wait
+          $exe = "$env:LOCALAPPDATA\Fluenvo\fluenvo.exe"
+          "installed $((Get-Item $exe).VersionInfo.ProductVersion), latest is $latest"
+          "link handler: $((Get-Item HKCU:\Software\Classes\fluenvo\shell\open\command).GetValue(''))"
+
+          Start-Process $exe -RedirectStandardError app.log
+
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $auto = [System.Windows.Automation.AutomationElement]
+          $name = New-Object System.Windows.Automation.PropertyCondition($auto::NameProperty, 'Restart')
+          $button = $null
+          for ($i = 0; $i -lt 60 -and -not $button; $i++) {
+            Start-Sleep 1
+            foreach ($p in Get-Process fluenvo -ErrorAction SilentlyContinue) {
+              $own = New-Object System.Windows.Automation.PropertyCondition($auto::ProcessIdProperty, $p.Id)
+              foreach ($w in $auto::RootElement.FindAll('Children', $own)) {
+                if (-not $button) { $button = $w.FindFirst('Descendants', $name) }
+              }
+            }
+          }
+
+          # The link must reach the app that is already running, not start a second one.
+          Start-Process 'fluenvo://auth?code=fake-123'
+          Start-Sleep 5
+          "processes: $(@(Get-Process fluenvo).Count)"
+          Get-Content app.log
+          if (@(Get-Process fluenvo).Count -ne 1) { throw 'second copy is running' }
+          if (-not (Select-String -Quiet 'sign-in link received: desktop_code' app.log)) { throw 'link was lost' }
+
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $bmp.Save("$pwd\windows.png")
+
+          if (-not $button) { throw 'no update dialog' }
+          $old = (Get-Process fluenvo).Id
+          $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep 1
+            $now = Get-Process fluenvo -ErrorAction SilentlyContinue
+            if ($now -and $now.Id -ne $old) { break }
+          }
+          Start-Sleep 5
+          $version = (Get-Item $exe).VersionInfo.ProductVersion
+          $now = @(Get-Process fluenvo -ErrorAction SilentlyContinue)
+          "after update: $version, processes: $($now.Count)"
+          if ($version -ne $latest -or $now.Count -ne 1 -or $now[0].Id -eq $old) { throw 'update failed' }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows
+          path: windows.png
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install, update
+        run: |
+          latest=$(curl -fsSL "$BASE/latest/download/latest.json" | jq -r .version)
+          curl -fsSLo f.dmg "$BASE/download/$FROM/Fluenvo-macOS.dmg"
+          hdiutil attach -quiet -nobrowse -mountpoint /tmp/dmg f.dmg
+          cp -R /tmp/dmg/Fluenvo.app /Applications/
+          hdiutil detach -quiet /tmp/dmg
+          app=/Applications/Fluenvo.app
+          ver() { defaults read $app/Contents/Info.plist CFBundleShortVersionString; }
+          echo "installed $(ver), latest is $latest"
+          open $app
+          cat > click.applescript <<'S'
+          tell application "System Events" to tell process "fluenvo"
+            repeat with w in windows
+              repeat with b in buttons of w
+                if name of b is "Restart" then
+                  click b
+                  return "clicked"
+                end if
+              end repeat
+              repeat with s in sheets of w
+                repeat with b in buttons of s
+                  if name of b is "Restart" then
+                    click b
+                    return "clicked"
+                  end if
+                end repeat
+              end repeat
+            end repeat
+          end tell
+          return "no dialog"
+          S
+          old=
+          for i in $(seq 40); do
+            sleep 2
+            old=$(pgrep -x fluenvo || true)
+            screencapture -x macos.png || true
+            r=$(osascript click.applescript 2>&1 || true)
+            echo "$r"
+            [ "$r" = clicked ] && break
+          done
+          [ "$r" = clicked ]
+          for i in $(seq 60); do
+            sleep 1
+            now=$(pgrep -x fluenvo || true)
+            [ -n "$now" ] && [ "$now" != "$old" ] && break
+          done
+          sleep 5
+          now=$(pgrep -x fluenvo || true)
+          echo "after update: $(ver), old pid $old, new pid $now"
+          codesign --verify --deep --strict $app
+          [ "$(ver)" = "$latest" ] && [ -n "$now" ] && [ "$now" != "$old" ]
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos
+          path: macos.png

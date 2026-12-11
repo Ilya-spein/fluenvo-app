@@ -19,9 +19,7 @@ jobs:
       - name: Build with the self-check
         run: cargo build --locked --features selftest --manifest-path src-tauri/Cargo.toml
       - name: Links, frames, user agent, microphone
-        env:
-          # A fake microphone; the permission question itself stays real.
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --use-fake-device-for-media-stream
+        # The microphone is fake (see selftest.rs), the permission question itself is real.
         run: |
           $exe = (Resolve-Path src-tauri/target/debug/fluenvo.exe).Path
           foreach ($mode in 'links', 'mic') {
