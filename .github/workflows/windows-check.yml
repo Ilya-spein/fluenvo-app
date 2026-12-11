@@ -1,0 +1,43 @@
+# There is no Windows machine in the team, so this runs the app on a GitHub one against the live site.
+# Start by hand: gh workflow run windows-check.yml
+name: windows-check
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with the self-check
+        run: cargo build --locked --features selftest --manifest-path src-tauri/Cargo.toml
+      - name: Links, frames, user agent, microphone
+        env:
+          # A fake microphone; the permission question itself stays real.
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --use-fake-device-for-media-stream
+        run: |
+          $exe = (Resolve-Path src-tauri/target/debug/fluenvo.exe).Path
+          foreach ($mode in 'links', 'mic') {
+            $env:FLUENVO_SELFTEST = $mode
+            $p = Start-Process $exe -PassThru -RedirectStandardError "$mode.log"
+            for ($i = 0; $i -lt 90 -and -not (Select-String -Quiet 'title DONE' "$mode.log"); $i++) { Start-Sleep 1 }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep 2
+            "===== $mode"; Get-Content "$mode.log"
+          }
+          $links = Get-Content links.log -Raw
+          $mic = Get-Content mic.log -Raw
+          $want = @(
+            @($links, 'FluenvoDesktop/'), @($links, 'iframe loaded'), @($links, 'EXTERNAL https://t.me/'),
+            @($links, 'EXTERNAL https://example.com/plain'), @($links, 'EXTERNAL https://example.com/href'),
+            @($links, 'still at https://www.fluenvo.com/app'), @($mic, 'GRANTED'))
+          $bad = $want | Where-Object { -not $_[0].Contains($_[1]) } | ForEach-Object { $_[1] }
+          if ($links -match 'EXTERNAL https://www.youtube') { $bad += 'YouTube left the window' }
+          if ($bad) { throw "missing: $($bad -join '; ')" }

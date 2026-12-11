@@ -1,0 +1,103 @@
+# git tag v0.3.1 && git push origin v0.3.1
+# Builds macOS and Windows, then publishes both at once to the public fluenvo-releases repository,
+# where installed apps look for updates. If either build fails, nothing is published.
+name: release
+run-name: release ${{ github.ref_name }}
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            target: universal-apple-darwin
+            rust_targets: aarch64-apple-darwin x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rust_targets: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check that the tag matches the app version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $version"; exit 1; }
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add ${{ matrix.rust_targets }}
+      - run: npm ci
+      - name: Tests
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build and sign the update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri build --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json -- --locked
+      - name: Collect files
+        run: |
+          mkdir out
+          cd src-tauri/target/${{ matrix.target }}/release/bundle
+          out="$GITHUB_WORKSPACE/out"
+          if [ "$RUNNER_OS" = macOS ]; then
+            cp dmg/*.dmg "$out/Fluenvo-macOS.dmg"
+            cp macos/*.app.tar.gz "$out/Fluenvo-macOS.app.tar.gz"
+            cp macos/*.app.tar.gz.sig "$out/Fluenvo-macOS.app.tar.gz.sig"
+          else
+            cp nsis/*-setup.exe "$out/Fluenvo-Windows-Setup.exe"
+            cp nsis/*-setup.exe.sig "$out/Fluenvo-Windows-Setup.exe.sig"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ runner.os }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      REPO: Ilya-spein/fluenvo-releases
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::secret RELEASES_TOKEN is missing"; exit 1; }
+          cd out
+          base="https://github.com/$REPO/releases/download/$TAG"
+          # The macOS build is universal: one file for both processors.
+          jq -n --arg version "${TAG#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg mac "$base/Fluenvo-macOS.app.tar.gz" --rawfile macsig Fluenvo-macOS.app.tar.gz.sig \
+            --arg win "$base/Fluenvo-Windows-Setup.exe" --rawfile winsig Fluenvo-Windows-Setup.exe.sig \
+            '{version: $version, pub_date: $date, platforms: {
+              "darwin-aarch64": {url: $mac, signature: $macsig},
+              "darwin-x86_64": {url: $mac, signature: $macsig},
+              "windows-x86_64": {url: $win, signature: $winsig}}}' > latest.json
+          # gh uploads everything to a draft first, so "latest" never points at a half-filled release.
+          gh release create "$TAG" --repo "$REPO" --title "Fluenvo ${TAG#v}" --latest \
+            --notes "Windows: Fluenvo-Windows-Setup.exe. macOS 12+: Fluenvo-macOS.dmg." \
+            Fluenvo-macOS.dmg Fluenvo-macOS.app.tar.gz Fluenvo-Windows-Setup.exe latest.json

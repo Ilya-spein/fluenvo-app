@@ -1,14 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Fluenvo",
-  "version": "0.2.0",
   "identifier": "com.fluenvo.app",
   "app": {
     "windows": [],
     "security": { "capabilities": [] }
   },
   "plugins": {
-    "deep-link": { "desktop": { "schemes": ["fluenvo"] } }
+    "deep-link": { "desktop": { "schemes": ["fluenvo"] } },
+    "updater": {
+      "endpoints": ["https://github.com/Ilya-spein/fluenvo-releases/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNCOTNBQjkzOURBODVFMjkKUldRcFhxaWRrNnVUTzFQMkNvdlhxWjl0aWJ6TGEwRUlKeWc2bEJOekJJQzFPc0lpVUJvSERXTlUK",
+      "windows": { "installMode": "passive" }
+    }
   },
   "bundle": {
     "active": true,

@@ -1,7 +1,6 @@
 {
   "name": "fluenvo-app",
   "private": true,
-  "version": "0.1.0",
   "description": "Fluenvo desktop shell (Tauri 2) that loads https://www.fluenvo.com/app",
   "scripts": {
     "tauri": "tauri",
