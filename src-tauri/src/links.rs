@@ -2,7 +2,6 @@
 
 use tauri::{AppHandle, Url};
 
-pub const APP_URL: &str = "https://www.fluenvo.com/app";
 const APP_HOST: &str = "www.fluenvo.com";
 
 #[derive(Debug, PartialEq)]
