@@ -66,7 +66,13 @@ jobs:
 
           if (-not $button) { throw 'no update dialog' }
           $old = (Get-Process fluenvo).Id
-          $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          # The button does not support InvokePattern, so click it with the mouse like a person would.
+          Add-Type -Namespace Win -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);'
+          $r = $button.Current.BoundingRectangle
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($r.X + $r.Width / 2)), ([int]($r.Y + $r.Height / 2))
+          Start-Sleep 1
+          [Win.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+          [Win.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
           for ($i = 0; $i -lt 90; $i++) {
             Start-Sleep 1
             $now = Get-Process fluenvo -ErrorAction SilentlyContinue
