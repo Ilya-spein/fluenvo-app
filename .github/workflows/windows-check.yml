@@ -1,4 +1,4 @@
-# There is no Windows machine in the team, so this runs the app on a GitHub one against the live site.
+# There is no Windows machine in the team, so this runs the app on a GitHub one.
 # Start by hand: gh workflow run windows-check.yml
 name: windows-check
 
@@ -16,8 +16,17 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: ./.github/actions/web
+        with:
+          token: ${{ secrets.WEB_REPO_TOKEN }}
       - name: Build with the self-check
-        run: cargo build --locked --features selftest --manifest-path src-tauri/Cargo.toml
+        run: |
+          node scripts/web.mjs
+          if ($LASTEXITCODE) { exit 1 }
+          cargo build --locked --features selftest --manifest-path src-tauri/Cargo.toml
       - name: Links, frames, user agent, microphone
         # The microphone is fake (see selftest.rs), the permission question itself is real.
         run: |
@@ -33,9 +42,9 @@ jobs:
           $links = Get-Content links.log -Raw
           $mic = Get-Content mic.log -Raw
           $want = @(
-            @($links, 'FluenvoDesktop/'), @($links, 'iframe loaded'), @($links, 'EXTERNAL https://t.me/'),
-            @($links, 'EXTERNAL https://example.com/plain'), @($links, 'EXTERNAL https://example.com/href'),
-            @($links, 'still at https://www.fluenvo.com/app'), @($mic, 'GRANTED'))
+            @($links, 'FluenvoDesktop/'), @($links, 'iframe loaded'), @($links, 'blank link, foreign host => opened in the browser'),
+            @($links, 'plain link, foreign host => opened in the browser'), @($links, 'EXTERNAL https://example.com/href'),
+            @($links, 'still at http://tauri.localhost/'), @($links, 'youtube player => playing'), @($mic, 'GRANTED'))
           $bad = $want | Where-Object { -not $_[0].Contains($_[1]) } | ForEach-Object { $_[1] }
           if ($links -match 'EXTERNAL https://www.youtube') { $bad += 'YouTube left the window' }
           if ($bad) { throw "missing: $($bad -join '; ')" }

@@ -56,7 +56,8 @@ jobs:
           "processes: $(@(Get-Process fluenvo).Count)"
           Get-Content app.log
           if (@(Get-Process fluenvo).Count -ne 1) { throw 'second copy is running' }
-          if (-not (Select-String -Quiet 'sign-in link received: desktop_code' app.log)) { throw 'link was lost' }
+          # 0.3.x writes desktop_code, later versions "auth code".
+          if (-not (Select-String -Quiet 'link received: (desktop_code|auth code)' app.log)) { throw 'link was lost' }
 
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds

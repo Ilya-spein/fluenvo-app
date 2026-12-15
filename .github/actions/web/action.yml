@@ -1,0 +1,36 @@
+# Builds the interface the app carries inside, from the web repository at the commit named in WEB_REF.
+name: web
+description: Build the interface for the app
+inputs:
+  token:
+    description: Read-only access to the contents of Ilya-spein/langflow (secret WEB_REPO_TOKEN)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Read WEB_REF
+      id: ref
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: |
+        [ -n "$TOKEN" ] || { echo "::error::secret WEB_REPO_TOKEN is missing"; exit 1; }
+        ref=$(tr -d '[:space:]' < WEB_REF)
+        [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::WEB_REF must be a full commit hash"; exit 1; }
+        echo "ref=$ref" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v7
+      with:
+        repository: Ilya-spein/langflow
+        ref: ${{ steps.ref.outputs.ref }}
+        token: ${{ inputs.token }}
+        path: web-src
+        persist-credentials: false
+    - name: Build the interface
+      shell: bash
+      working-directory: web-src
+      env:
+        FLUENVO_SHELL_DIR: ${{ github.workspace }}
+      run: |
+        npm ci
+        npm run build:app
+        echo "FLUENVO_WEB_DIST=$GITHUB_WORKSPACE/web-src/build-app" >> "$GITHUB_ENV"
