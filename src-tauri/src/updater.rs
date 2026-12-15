@@ -2,7 +2,8 @@
 //! repository (address and public key are in tauri.conf.json), downloads it in the background and
 //! only then asks whether to restart. A package not signed with our key is refused by the plugin.
 //!
-//! The page is remote and has no access to the Tauri API, so all of this, the dialog too, is in Rust.
+//! The page has one way in: `update_now`, behind the button of the "Update the app" screen. It shows
+//! that screen when the server no longer supports this version.
 
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -57,6 +58,18 @@ pub fn check_on_start(app: AppHandle) {
             eprintln!("update check failed: {e}");
         }
     });
+}
+
+/// Download, install and restart without asking: the user has just pressed "Update". Comes back only
+/// when that is impossible; the page then opens the download page.
+#[tauri::command]
+pub async fn update_now(app: AppHandle) -> Result<(), String> {
+    let found = async { app.updater()?.check().await }.await;
+    let Some(update) = found.map_err(|e| e.to_string())? else {
+        return Err("no newer version".into());
+    };
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    app.restart()
 }
 
 async fn run(app: &AppHandle) -> tauri_plugin_updater::Result<()> {

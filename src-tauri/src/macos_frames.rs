@@ -1,6 +1,6 @@
 //! wry asks `on_navigation` about every frame without saying which one it is. Without this file
 //! a YouTube/Vimeo player embedded in a lesson would be treated as "the page is leaving
-//! www.fluenvo.com", get blocked, and pop up in the system browser.
+//! our interface", get blocked, and pop up in the system browser.
 //!
 //! The proxy below lets subframe loads through and passes everything else to wry's own delegate.
 

@@ -2,30 +2,38 @@
 
 use tauri::{AppHandle, Url};
 
-const APP_HOST: &str = "www.fluenvo.com";
-
 #[derive(Debug, PartialEq)]
 pub enum Route {
     /// Stay in the app window.
     InApp,
     /// Hand over to the system browser (or mail client).
     External,
-    /// Do nothing. The page is remote content, so file:, custom app schemes etc. are never launched.
+    /// Do nothing. Lessons contain other people's text, so file:, custom app schemes etc. are never launched.
     Block,
 }
 
-/// Navigation of the main window itself.
+/// The interface packed into the app. Tauri serves it from `tauri://localhost` on macOS and from
+/// `http://tauri.localhost` on Windows (https only with `use_https_scheme`, which we do not set).
+fn is_bundle(url: &Url) -> bool {
+    let (scheme, host) = if cfg!(windows) { ("http", "tauri.localhost") } else { ("tauri", "localhost") };
+    url.scheme() == scheme && url.host_str() == Some(host) && url.port().is_none()
+}
+
+/// Navigation of the main window itself. Only the packed interface lives in it: our own site
+/// (the payment page, the blog) opens in the browser like any other.
 pub fn route(url: &Url) -> Route {
     match url.scheme() {
-        "https" if url.host_str() == Some(APP_HOST) => Route::InApp,
+        _ if is_bundle(url) => Route::InApp,
         "about" | "blob" => Route::InApp,
         _ => route_new_window(url),
     }
 }
 
-/// window.open and target=_blank: never in the app, even for our own host.
+/// window.open and target=_blank: never in the app. An address inside the packed interface means
+/// nothing to a browser, so that one goes nowhere.
 pub fn route_new_window(url: &Url) -> Route {
     match url.scheme() {
+        _ if is_bundle(url) => Route::Block,
         "http" | "https" | "mailto" | "tel" => Route::External,
         _ => Route::Block,
     }
@@ -55,8 +63,19 @@ mod tests {
 
     #[test]
     fn main_window_navigation() {
-        assert_eq!(r("https://www.fluenvo.com/app#/terms"), Route::InApp);
+        let (own, foreign) = if cfg!(windows) {
+            ("http://tauri.localhost", "tauri://localhost/")
+        } else {
+            ("tauri://localhost", "http://tauri.localhost/")
+        };
+        assert_eq!(r(&format!("{own}/")), Route::InApp);
+        assert_eq!(r(&format!("{own}/?demo=1#/terms")), Route::InApp);
+        assert_ne!(r(foreign), Route::InApp);
+        assert_ne!(r(&format!("{own}.evil.com/")), Route::InApp);
+        assert_ne!(r(&format!("{own}:8080/")), Route::InApp);
+        assert_eq!(r("https://www.fluenvo.com/app#/terms"), Route::External);
         assert_eq!(r("about:blank"), Route::InApp);
+        assert_eq!(r("blob:https://x/1"), Route::InApp);
         assert_eq!(r("https://fluenvo.com/app"), Route::External);
         assert_eq!(r("https://www.fluenvo.com.evil.com/app"), Route::External);
         assert_eq!(r("https://www.fluenvo.com@evil.com/"), Route::External);
@@ -72,5 +91,8 @@ mod tests {
         assert_eq!(f("https://www.fluenvo.com/app#/terms"), Route::External);
         assert_eq!(f("https://t.me/share/url"), Route::External);
         assert_eq!(f("about:blank"), Route::Block);
+        assert_eq!(f("tauri://localhost/#/terms"), Route::Block);
+        #[cfg(windows)]
+        assert_eq!(f("http://tauri.localhost/#/terms"), Route::Block);
     }
 }

@@ -47,35 +47,29 @@ fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        // The plugin's own click handler must stay off: it swallows every target=_blank click and
-        // calls the Tauri API, which our remote page has no access to, so such links would be dead.
-        // on_navigation / on_new_window below handle them in Rust instead.
+        // The plugin's own click handler stays off: the page routes its links itself
+        // (src/platform/openExternal.ts there), on_navigation / on_new_window below catch the rest.
         .plugin(
             tauri_plugin_opener::Builder::new()
                 .open_js_links_on_click(false)
                 .build(),
         )
+        .invoke_handler(tauri::generate_handler![updater::update_now])
         .setup(|app| {
             let nav_app = app.handle().clone();
             let new_window_app = app.handle().clone();
 
-            // The app may have been closed while the user was in the browser: then the link starts it.
+            // The page gets the links from the plugin itself: the event while it is running, get_current()
+            // when the link started the app. Here the window only comes forward.
             let link_app = app.handle().clone();
             app.deep_link()
-                .on_open_url(move |event| auth_link::open(&link_app, &event.urls()));
-            let start_link = app.deep_link().get_current()?.unwrap_or_default();
-            let start = match start_link.iter().find_map(auth_link::target) {
-                Some(url) => {
-                    auth_link::log(&url);
-                    url
-                }
-                None => auth_link::SIGN_IN_URL.parse()?,
-            };
+                .on_open_url(move |event| auth_link::received(&link_app, &event.urls()));
+            auth_link::received(app.handle(), &app.deep_link().get_current()?.unwrap_or_default());
 
             let builder = WebviewWindowBuilder::new(
                 app,
                 "main",
-                WebviewUrl::External(start),
+                WebviewUrl::App("index.html".into()),
             )
             .title("Fluenvo")
             .inner_size(1280.0, 820.0)
@@ -97,14 +91,14 @@ fn main() {
             })
             // macOS still shows its own "Fluenvo would like to access the microphone" dialog;
             // this only skips a second, per-site question from the webview. On Windows this is the
-            // only question. The window never leaves www.fluenvo.com, and an embedded player gets
+            // only question. The window never leaves the packed interface, and an embedded player gets
             // the microphone only if our page delegates it (allow="microphone").
             .on_permission_request(|_, kind| match kind {
                 PermissionKind::Microphone => PermissionResponse::Allow,
                 _ => PermissionResponse::Default,
             });
 
-            // The site recognises the app by this suffix (src/lib/desktopAuth.ts there). It is added to
+            // The server's logs and analytics recognise the app by this suffix. It is added to
             // the normal user agent; user_agent() would replace it whole.
             #[cfg(target_os = "macos")]
             let builder = builder.with_webview_configuration(macos_user_agent());

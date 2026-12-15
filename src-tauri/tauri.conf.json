@@ -2,9 +2,13 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Fluenvo",
   "identifier": "com.fluenvo.app",
+  "build": {
+    "beforeBuildCommand": "node scripts/web.mjs",
+    "frontendDist": "../web"
+  },
   "app": {
     "windows": [],
-    "security": { "capabilities": [] }
+    "security": { "capabilities": ["default"] }
   },
   "plugins": {
     "deep-link": { "desktop": { "schemes": ["fluenvo"] } },
