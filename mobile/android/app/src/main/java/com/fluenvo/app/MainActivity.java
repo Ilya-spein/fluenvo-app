@@ -7,6 +7,8 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
+    private CallVolume callVolume;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Android reopens a killed app with the intent that first started it. If that was a fluenvo://
@@ -16,7 +18,21 @@ public class MainActivity extends BridgeActivity {
         if (savedInstanceState != null || fromHistory) {
             setIntent(new Intent(Intent.ACTION_MAIN));
         }
+        registerPlugin(AppBars.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        callVolume = new CallVolume(this);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        callVolume.start();
+    }
+
+    @Override
+    public void onPause() {
+        callVolume.stop();
+        super.onPause();
     }
 }
