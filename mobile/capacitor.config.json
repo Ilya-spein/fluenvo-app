@@ -1,0 +1,9 @@
+{
+  "appId": "com.fluenvo.app",
+  "appName": "Fluenvo",
+  "webDir": "www",
+  "backgroundColor": "#0F0F0E",
+  "plugins": {
+    "SystemBars": { "style": "DARK" }
+  }
+}
